@@ -1,4 +1,4 @@
-# Only native source, tests, packaging scripts and documentation belong in Git.
+# Track only native source, tests, packaging files and reviewed documentation.
 *
 !*/
 !/.gitignore
@@ -30,3 +30,21 @@ private/
 *.pkg
 *.png
 .env*
+
+# Only reviewed documentation assets. Other PNGs and local exports stay ignored.
+!/CONTRIBUTING.md
+!/docs/guide.md
+!/docs/catalog.md
+!/docs/scoring.md
+!/docs/images/timetable-light.png
+!/docs/images/timetable-dark.png
+!/docs/images/overview-light.png
+!/docs/images/overview-dark.png
+!/docs/images/weekly-light.png
+!/docs/images/weekly-dark.png
+!/docs/images/teachers-light.png
+!/docs/images/teachers-dark.png
+!/docs/images/preferences-light.png
+!/docs/images/preferences-dark.png
+!/docs/images/score-light.png
+!/docs/images/score-dark.png
