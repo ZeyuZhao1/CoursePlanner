@@ -1,0 +1,32 @@
+# Only native source, tests, packaging scripts and documentation belong in Git.
+*
+!*/
+!/.gitignore
+!/README.md
+!/Package.swift
+!/Sources/**/*.swift
+!/NativeTests/*.swift
+!/script/Icon.swift
+!/script/build_and_run.sh
+!/script/installer.sh
+!/Installer/Resources/Welcome.txt
+!/Installer/Resources/Conclusion.txt
+
+# Build outputs and local content, even if they contain copied sources.
+.build/
+.swiftpm/
+.git-local/
+.codex/
+*.app/
+node_modules/
+DerivedData/
+dist/
+outputs/
+data/
+private/
+*.json
+*.xlsx
+*.csv
+*.pkg
+*.png
+.env*
