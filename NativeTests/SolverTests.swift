@@ -20,7 +20,7 @@ import Testing
     c.rules.strict = true
     for scenario in ["首选", "次选", "无可用项目"] {
         let results = Solver(c, catalog: db).solve()
-        let plan = try #require(results.plans.first)
+        try #require(!results.plans.isEmpty)
         #expect(!results.limited)
         for p in results.plans {
             #expect(Plan.checked(p.ids, config: c, catalog: db) == p)

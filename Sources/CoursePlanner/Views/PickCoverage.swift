@@ -7,7 +7,7 @@ struct PickCoverage: View {
     var body: some View {
         let groups = store.groups
         let count = groups.reduce(0) { $0 + $1.preferred.count }
-        let plans = store.result.plans
+        let plans = store.result.plans.dropLast(store.restored ? 1 : 0)
         let matches = plans.map { Set($0.picks(store.config, store.db)) }
         let found = matches.reduce(into: Set<TopPick>()) { $0.formUnion($1) }
         if count == 0 {
@@ -19,7 +19,8 @@ struct PickCoverage: View {
                 Label("已覆盖 \(found.count) / \(count) 项", systemImage: "checkmark.circle")
                     .font(.headline).foregroundStyle(Color.accentColor)
                 Spacer()
-                Text("每行先列出总代价最低的匹配方案").font(.callout).foregroundStyle(.secondary)
+                Text(store.restored ? "只统计本轮推荐，不含上次方案" : "每行先列出总代价最低的匹配方案")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
@@ -37,7 +38,7 @@ struct PickCoverage: View {
                                 let indices = plans.indices.filter { matches[$0].contains(pick) }.sorted {
                                     (plans[$0].order, $0) < (plans[$1].order, $1)
                                 }
-                                row(pick, i, indices)
+                                row(pick, i, indices, plans)
                             }
                         }
                     }
@@ -45,25 +46,24 @@ struct PickCoverage: View {
             }
         }
     }
-    private func label(_ i: Int) -> String {
-        store.restored && i == store.result.plans.count - 1 ? "上次方案" : "方案 \(i+1)"
-    }
-    private func row(_ pick: TopPick, _ i: Int, _ indices: [Int]) -> some View {
+    private func row(_ pick: TopPick, _ i: Int, _ indices: [Int], _ plans: ArraySlice<Plan>) -> some View {
         let text = pick.kind == .course ? pick.value + " · " + store.db.course(pick.value).name : pick.label(store.db)
         return HStack(spacing: 10) {
             Text(pick.kind.title).font(.callout).foregroundStyle(.secondary).frame(width: 62, alignment: .leading)
             Text(text).fontWeight(.medium).lineLimit(1).frame(width: 240, alignment: .leading).help(text)
             if let k = indices.first {
-                Text("最低 \(store.result.plans[k].loss) 分").font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                Text("最低 \(plans[k].loss) 分").font(.callout).monospacedDigit().foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 ForEach(indices.prefix(3), id: \.self) { j in
-                    Button(label(j)) { show(j) }.buttonStyle(.glass).tint(store.active == j ? Color.accentColor : nil)
-                        .help(store.result.plans[j].stats.summary(store.config.rules))
+                    Button("方案 \(j+1)") { show(j) }.buttonStyle(.glass).tint(
+                        store.active == j ? Color.accentColor : nil
+                    )
+                    .help(plans[j].stats.summary(store.config.rules))
                 }
                 if indices.count > 3 {
                     Menu("另 \(indices.count-3) 套") {
                         ForEach(indices.dropFirst(3), id: \.self) { j in
-                            Button("\(label(j)) · \(store.result.plans[j].loss) 分") { show(j) }
+                            Button("方案 \(j+1) · \(plans[j].loss) 分") { show(j) }
                         }
                     }.fixedSize()
                 }

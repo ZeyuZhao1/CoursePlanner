@@ -48,6 +48,7 @@ struct Option {
     let other: Int
     let merit: PreferenceScore
     let dates: Dates, late: Dates, mornings: Dates
+    let am, pm: Dates
     let early, load, cost, penalty: Int
     let picks: [Int]
     let periods: [(day: Int, bits: UInt16)]
@@ -63,13 +64,19 @@ struct Option {
         var calendar = [UInt16](repeating: 0, count: 112)
         var days: Dates = 0
         var nights: Dates = 0
+        var beforeNoon: Dates = 0
+        var afternoon: Dates = 0
         for t in row.slots {
             let mask = t.mask
             let occupied = Dates(mask) << (16 * t.day)
             days |= occupied
             if t.end >= 9 { nights |= occupied }
+            if t.start <= 4 { beforeNoon |= occupied }
+            if t.start <= 8 && t.end >= 5 { afternoon |= occupied }
             for w in 0..<16 where mask & (1 << w) != 0 { calendar[16 * t.day + w] |= t.periods }
         }
+        am = beforeNoon
+        pm = afternoon
         dates = days
         late = nights
         periods = calendar.enumerated().compactMap { $0.element == 0 ? nil : ($0.offset, $0.element) }

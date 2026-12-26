@@ -24,6 +24,21 @@ struct CompareSheet: View {
     @State private var tab = 0
     @State private var highlights = false
     private var peaks: Bool { sort == .peakEarly || sort == .peakLate }
+    private var diversitySummary: String {
+        let result = store.result
+        let count = result.plans.dropLast(store.restored ? 1 : 0).count
+        return "\(count) 套推荐  ·  \(result.rhythmCount) 种作息  ·  \(result.timePatterns) 种时段分布"
+            + "  ·  \(result.layoutCount) 种课程安排  ·  \(result.optionCount) 种选课组合"
+    }
+    private var diversityHelp: String {
+        """
+        统计本轮推荐的不同安排，不含额外保留的上次方案。
+        作息按每天的上午、下午、早八和晚课区分。
+        时段分布看每周具体哪些节次有课。
+        课程安排还区分每门课放在哪些时段。
+        选课组合看课程代码、老师和体育项目。
+        """
+    }
     private var featured: [Int] {
         let solved = store.result.plans.dropLast(store.restored ? 1 : 0)
         var keep = Set(Tradeoffs.frontier(Array(solved), rules: store.config.rules))
@@ -62,9 +77,8 @@ struct CompareSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                SheetTitle(
-                    title: "对比方案",
-                    subtitle: "\(store.result.plans.count) 套方案 · \(store.result.timePatterns) 种排课组合 · 全学期 16 周")
+                SheetTitle(title: "对比方案", subtitle: diversitySummary)
+                    .help(diversityHelp).accessibilityHint(diversityHelp)
                 Picker("查看方式", selection: $tab) {
                     Text("全部方案").tag(0)
                     Text(extra.isEmpty ? "并排对比" : "并排对比（\(extra.count+1)）").tag(1)
@@ -108,7 +122,8 @@ struct CompareSheet: View {
                 .onChange(of: highlights) { extra = [] }
                 .help("保留不同首选，综合比较总代价、替代次数、早晚课、空档、到校天数、周末、均衡度和休息日，排除各项都没有优势的方案。")
             Spacer()
-            Text("总代价越低越好").font(.caption).foregroundStyle(.secondary)
+            Text(peaks ? "早晚课按单周峰值显示，差异按全学期统计" : "全学期 16 周  ·  总代价越低越好")
+                .font(.caption).foregroundStyle(.secondary)
         }
         HStack(spacing: 6) {
             Text("方案").frame(width: 85)
@@ -116,13 +131,14 @@ struct CompareSheet: View {
                 Text($0).frame(width: 52)
             }
             Text("总代价").frame(width: 66)
-            Text("留空情况").frame(maxWidth: .infinity)
+            Text("留空情况 / 相比方案 1").frame(maxWidth: .infinity)
             Color.clear.frame(width: 56, height: 1)
         }.font(.callout).foregroundStyle(.secondary).padding(.horizontal, 9)
         ScrollView {
             LazyVStack(spacing: 3) {
+                let plans = store.result.plans
                 ForEach(sortedPlans, id: \.self) { k in
-                    let p = store.result.plans[k]
+                    let p = plans[k]
                     HStack(spacing: 6) {
                         HStack(spacing: 9) {
                             Toggle(
@@ -148,8 +164,7 @@ struct CompareSheet: View {
                         Text("\(p.stats.weekend) 天").frame(width: 52)
                         Text("\(p.loss)").fontWeight(.semibold).frame(width: 66)
                             .help("时间 \(p.timeLoss) 分 + 选班 \(p.preferenceLoss) 分")
-                        Text(summary(p.stats)).font(.callout).frame(maxWidth: .infinity)
-                            .help((0..<7).map { p.stats.freeSummary($0) }.joined(separator: "\n"))
+                        overviewNote(p, first: plans.first)
                         if k == store.active {
                             Text("当前").font(.callout).foregroundStyle(Color.accentColor).frame(width: 56)
                         } else {
@@ -162,6 +177,17 @@ struct CompareSheet: View {
                 }
             }
         }.id("\(String(describing:sort))-\(highlights)")
+    }
+    private func overviewNote(_ plan: Plan, first: Plan?) -> some View {
+        let change = PlanDifference(plan, from: first, catalog: store.db)
+        let days = (0..<7).map { plan.stats.freeSummary($0) }.joined(separator: "\n")
+        return VStack(spacing: 2) {
+            Text(summary(plan.stats)).font(.callout)
+            Text(change.brief).font(.caption).foregroundStyle(.secondary)
+        }
+        .lineLimit(1).frame(maxWidth: .infinity)
+        .help(change.details + "\n\n" + days)
+        .accessibilityElement(children: .combine).accessibilityHint(change.details)
     }
     private func summary(_ stats: Stats) -> String {
         if case .metric(.day(let d)) = sort { return stats.freeSummary(d) }

@@ -4,8 +4,8 @@ MODE="${1:-run}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 NAME="CoursePlanner"
-VERSION="4.0.0"
-BUILD_NUMBER=400
+VERSION="4.1.0"
+BUILD_NUMBER=410
 APP="$ROOT/.build/local-app/$NAME.app"
 EXECUTABLE="CoursePlanner"
 ID="app.local.CoursePlanner"

@@ -46,6 +46,7 @@ struct TimetableView: View {
         let choices = store.result.plans
         let restored = store.restored
         let rules = store.config.rules
+        let catalog = store.db
         return HStack(spacing: 12) {
             HStack(spacing: 6) {
                 Button {
@@ -56,11 +57,14 @@ struct TimetableView: View {
                 .buttonStyle(.glass).disabled(store.active == 0).help("上一套方案")
                 Menu {
                     Picker(
-                        "方案", selection: Binding(get: { store.plan?.key ?? plan.key }, set: { store.select(key: $0) })
+                        "与方案 1 相比（全学期）",
+                        selection: Binding(get: { store.plan?.key ?? plan.key }, set: { store.select(key: $0) })
                     ) {
                         ForEach(Array(choices.enumerated()), id: \.element.key) { i, p in
                             let title = restored && i == choices.count - 1 ? "上次方案" : "方案 \(i+1)"
-                            Text("\(title)　·　\(p.loss) 分　·　\(p.stats.summary(rules))").tag(p.key)
+                            let change = PlanDifference(p, from: choices.first, catalog: catalog)
+                            Text("\(title)  ·  \(p.loss) 分  ·  \(p.stats.summary(rules))  ·  \(change.brief)")
+                                .tag(p.key)
                         }
                     }.pickerStyle(.inline)
                 } label: {
@@ -68,7 +72,7 @@ struct TimetableView: View {
                         store.viewingSaved
                             ? "上次方案" : "方案 \(store.active+1) / \(store.result.plans.count - (store.restored ? 1 : 0))"
                     ).monospacedDigit().fontWeight(.semibold)
-                }.fixedSize().controlSize(.large)
+                }.fixedSize().controlSize(.large).help("切换方案，菜单中的差异均与方案 1 比较")
                 Button {
                     store.select(store.active + 1)
                 } label: {

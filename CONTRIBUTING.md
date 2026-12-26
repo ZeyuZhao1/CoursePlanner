@@ -23,6 +23,7 @@ swift test -c release
 | `./script/build_and_run.sh --debug` | 使用 LLDB 调试 |
 | `./script/build_and_run.sh --logs` | 查看进程日志。分享前检查输出中是否包含个人信息 |
 | `./script/build_and_run.sh --verify` | 构建并检查进程是否运行。若同时开着另一份应用，仍需确认新窗口是否正常 |
+| `swift test -c release --filter DiversityTests` | 验证首选覆盖、真实周次、同分教学班轮换、推荐顺序和差异摘要 |
 | `swift test -c release --filter exhaustiveCrossCheck` | 对照小规模穷举结果验证搜索和排序 |
 
 ## 代码地图
@@ -33,7 +34,8 @@ swift test -c release
 | 优先级、选班顺位、权重继承 | [Preferences.swift](Sources/CoursePlanner/Models/Preferences.swift)、[Choice.swift](Sources/CoursePlanner/Models/Choice.swift)、[LocalWeights.swift](Sources/CoursePlanner/Models/LocalWeights.swift) |
 | 时间代价、空档、每周峰值 | [Scoring.swift](Sources/CoursePlanner/Models/Scoring.swift)、[Weekly.swift](Sources/CoursePlanner/Models/Weekly.swift) |
 | 候选班级、冲突传播和搜索剪枝 | [Domains.swift](Sources/CoursePlanner/Services/Domains.swift)、[Solver.swift](Sources/CoursePlanner/Services/Solver.swift) |
-| 综合推荐、并列首选覆盖、规则试排 | [Shortlist.swift](Sources/CoursePlanner/Services/Shortlist.swift)、[RuleTrial.swift](Sources/CoursePlanner/Services/RuleTrial.swift) |
+| 候选保留、差异统计和首选覆盖、推荐顺序 | [Shortlist.swift](Sources/CoursePlanner/Services/Shortlist.swift)、[Diversity.swift](Sources/CoursePlanner/Services/Diversity.swift)、[Portfolio.swift](Sources/CoursePlanner/Services/Portfolio.swift) |
+| 规则试排、方案差异摘要 | [RuleTrial.swift](Sources/CoursePlanner/Services/RuleTrial.swift)、[PlanDifference.swift](Sources/CoursePlanner/Views/PlanDifference.swift) |
 | 方案复核、还原收藏 | [Plan.swift](Sources/CoursePlanner/Models/Plan.swift)、[Planner.swift](Sources/CoursePlanner/Stores/Planner.swift) |
 | 课表布局、弹窗、导出 | [Views](Sources/CoursePlanner/Views)、[Export.swift](Sources/CoursePlanner/Services/Export.swift) |
 
@@ -42,7 +44,7 @@ swift test -c release
 - **周次与节次**。每个时段用 16 位掩码表示教学周。只有星期、节次和周次都相交才会冲突。更新冲突判断时，同时检查单双周、同日多时段和跨周实验。
 - **硬限制**。新限制应同时覆盖候选筛选、搜索、试排和 `Plan.checked` 的独立复核，防止旧收藏绕过新规则。
 - **剪枝**。后续加入的课可能填补空档。不能直接把当前空档数当作最终代价下界。修改下界后运行[穷举交叉验证](NativeTests/Verification.swift)。
-- **多方案排序**。分别验证首套结果的质量和后续候选的多样性。用同一时段的多个班测试，避免合并时丢失并列首选。
+- **多方案排序**。用[多样性测试](NativeTests/DiversityTests.swift)分别验证首套分数与后续覆盖。用两门课对调时段、多个同分班级同时换班、有限名额下多项并列首选等用例检查差异统计。用 `Plan.checked` 复核换班后的结果。
 - **存档**。班级编号依赖输入顺序，课程库标识来自原始文件内容。测试无效导入能否保留原库，以及换库后旧备份是否会被拒绝。
 
 ## 构建安装包
@@ -51,7 +53,7 @@ swift test -c release
 ./script/build_and_run.sh --package
 ```
 
-产物位于 `outputs/CoursePlanner-<版本>.pkg`。当前版本生成 `CoursePlanner-4.0.0.pkg`。双击后可选择仅为当前用户安装，或安装到全系统的“应用程序”目录。
+产物位于 `outputs/CoursePlanner-<版本>.pkg`。当前版本生成 `CoursePlanner-4.1.0.pkg`。双击后可选择仅为当前用户安装，或安装到全系统的“应用程序”目录。
 
 [打包脚本](script/installer.sh)使用 `pkgbuild` 和 `productbuild`，随后展开 PKG、校验应用签名、比较可执行文件并检查资源中没有 `catalog.json`。应用使用本机临时签名，PKG 未使用 Developer ID 签名，也未经过 Apple 公证。生成的安装包用于本地验证。
 

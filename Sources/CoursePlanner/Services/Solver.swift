@@ -3,6 +3,7 @@ import Foundation
 private struct State {
     var dates: Dates = 0, late: Dates = 0
     var early: Dates = 0
+    var am: Dates = 0, pm: Dates = 0
     var load = 0, gaps = 0, unavoidableGaps = 0
     var credits = 0.0, subs = 0, penalty = 0
     var stats: Stats { Stats(dates: dates, late: late, early: early, load: load, gaps: gaps) }
@@ -18,8 +19,38 @@ private struct TimeBound {
     }
 }
 
+// A bounded follow-up search maximizes the number of still-unseen first
+// choices in one feasible schedule. It uses the same constraints and exact
+// priority vector as the main search and cannot replace the winning schedule.
+private final class CoverageRound {
+    let gains: [Int]
+    let bound: Int
+    let stopAt: Int
+    var stopped = false
+    var gain = 0
+    var bestGain = 0
+    var best: Candidate?
+
+    init(_ graph: Domains, _ missing: Set<Int>, stopAt: Int) {
+        self.stopAt = stopAt
+        let values = graph.options.map { $0.picks.reduce(0) { $0 + (missing.contains($1) ? 1 : 0) } }
+        gains = values
+        var total = 0
+        for job in graph.jobs {
+            var ceiling = 0
+            for word in job.words {
+                let i = graph.offset[word]
+                ceiling = max(ceiling, values[i..<(i + graph.initial[word].nonzeroBitCount)].max() ?? 0)
+            }
+            total += ceiling
+        }
+        bound = total
+    }
+}
+
 final class Solver {
     private let graph: Domains
+    private let catalog: Catalog
     private let weekly: WeeklyCaps
     private let cap: Double, weights: TimeWeights
     private var calendar = [UInt16](repeating: 0, count: 112)
@@ -29,10 +60,12 @@ final class Solver {
     private var best: [Int]?
     private var result = Solutions()
     private var shortlist: Shortlist
+    private var round: CoverageRound?
     private var deadline: ContinuousClock.Instant?
     private let budget: Duration?
     private let started = ContinuousClock.now
     init(_ config: Config, catalog: Catalog, maxPlans: Int? = nil, seconds: Double? = 2.5) {
+        self.catalog = catalog
         weights = TimeWeights(config.rules)
         weekly = config.rules.weekly
         let limit = max(1, maxPlans ?? config.rules.maxPlans)
@@ -40,30 +73,64 @@ final class Solver {
         live = graph.initial
         choices = [Int](repeating: -2, count: graph.jobs.count)
         cap = config.rules.cap ?? .infinity
-        shortlist = Shortlist(rules: config.rules, weights: weights, limit: limit, pickCount: graph.pickIDs.count)
+        shortlist = Shortlist(
+            rules: config.rules, weights: weights, limit: limit, pickCount: graph.pickIDs.count,
+            sectionCount: catalog.sections.count)
         budget = seconds.map { .seconds($0) }
     }
     func solve() -> Solutions {
         deadline = budget.map { started + $0 }
         visit(State())
-        let selected = shortlist.finish(peers: graph.peers)
-        result.plans = selected.plans
-        result.timePatterns = selected.patterns
+        if !result.limited { completeFirstChoices() }
+        result.plans = shortlist.finish(graph: graph, catalog: catalog)
+        result.measureDiversity(catalog)
         result.discovered = Set(graph.pickIDs.compactMap { pick, id in shortlist.found(id) ? pick : nil })
         let dt = (ContinuousClock.now - started).components
         result.millis = Int(dt.seconds * 1000 + dt.attoseconds / 1_000_000_000_000_000)
         return result
     }
 
+    private func completeFirstChoices() {
+        var missing = shortlist.uncovered
+        defer { round = nil }
+        // Joint signatures can be sparse or lost in a large Cartesian product.
+        // Single remaining choices already have individual best witnesses.
+        for _ in 0..<shortlist.remainingSeats {
+            if missing.count < 2 || Task.isCancelled || (deadline.map { .now >= $0 } ?? false) { break }
+            let search = CoverageRound(graph, missing, stopAt: result.nodes + 1_024)
+            if search.bound < 2 { break }
+            round = search
+            visit(State())
+            guard let joint = search.best, search.bestGain >= 2 else { break }
+            shortlist.remember(joint)
+            missing.subtract(joint.picks)
+        }
+    }
     private func accept(_ s: State) {
         result.evaluated += 1
+        if let round {
+            guard scores == best, round.gain >= max(2, round.bestGain) else { return }
+            let loss = weights.cost(s.stats) + s.penalty
+            if let old = round.best, round.gain == round.bestGain, old.plan.order <= TimeOrder(s.stats, loss, s.subs) {
+                return
+            }
+            let plan = Plan(
+                ids: choices.map { $0 < 0 ? nil : $0 }, credits: s.credits, stats: s.stats, loss: loss,
+                substitutions: s.subs, preferenceLoss: s.penalty)
+            round.best = shortlist.witness(
+                plan, rhythm: Rhythm(am: s.am, pm: s.pm, early: s.early, late: s.late),
+                calendar: calendar, picks: activePicks)
+            round.bestGain = round.gain
+            return
+        }
         if let best, scores.lexicographicallyPrecedes(best) { return }
         if best != scores {
             best = scores
             shortlist.clear()
         }
         shortlist.offer(
-            choices: choices, stats: s.stats, dates: s.dates, calendar: calendar, credits: s.credits, subs: s.subs,
+            choices: choices, stats: s.stats, rhythm: Rhythm(am: s.am, pm: s.pm, early: s.early, late: s.late),
+            calendar: calendar, credits: s.credits, subs: s.subs,
             penalty: s.penalty, picks: activePicks)
     }
 
@@ -73,6 +140,8 @@ final class Solver {
     private func adding(_ op: Option, to parent: State, commit: Bool) -> State {
         var s = parent
         s.dates |= op.dates
+        s.am |= op.am
+        s.pm |= op.pm
         s.late |= op.late
         s.early |= op.mornings
         s.credits += op.credits
@@ -121,6 +190,7 @@ final class Solver {
             entries.append((idx, op.merit, loss, impact, op.other))
         }
         entries.sort { a, b in
+            if let round, round.gains[a.idx] != round.gains[b.idx] { return round.gains[a.idx] > round.gains[b.idx] }
             if a.merit != b.merit { return a.merit > b.merit }
             return (a.loss, a.sub, a.impact, a.idx) < (b.loss, b.sub, b.impact, b.idx)
         }
@@ -132,11 +202,18 @@ final class Solver {
         if result.nodes & 127 == 0, best != nil,
             Task.isCancelled || (deadline.map { ContinuousClock.now >= $0 } ?? false)
         {
+            if let round {
+                round.stopped = true
+                return
+            }
             result.limited = true
             return
         }
         var upper = scores
         var reachable = activePicks
+        let track = round == nil && shortlist.trackingAlternatives
+        var reachableGain = round?.gain ?? 0
+        var alternatives: [Int] = []
         var picked = -1
         var tier = 6
         var fewest = Int.max
@@ -147,6 +224,7 @@ final class Solver {
         for i in graph.jobs.indices where choices[i] == -2 {
             let job = graph.jobs[i]
             var candidates: [Int] = []
+            var possibleGain = 0
             var cheapest = Double.infinity
             var minEarly = Int.max
             var minLoad = Int.max
@@ -172,6 +250,7 @@ final class Solver {
                         continue
                     }
                     candidates.append(index)
+                    if let round { possibleGain = max(possibleGain, round.gains[index]) }
                     if cap.isFinite { cheapest = min(cheapest, option.credits) }
                     if firstMerit == nil { firstMerit = option.merit }
                     if firstMerit == option.merit {
@@ -183,11 +262,13 @@ final class Solver {
                         minLoad = min(minLoad, option.load)
                         minSub = min(minSub, option.other)
                         minPenalty = min(minPenalty, option.penalty)
+                        if track { alternatives.append(option.id) }
                         if !option.picks.isEmpty { reachable.append(contentsOf: option.picks) }
                     }
                 }
             }
             guard let firstMerit else { continue }
+            reachableGain += possibleGain
             firstMerit.add(to: &upper, tier: job.tier)
             if cap.isFinite { costs[job.tier].append(cheapest) }
             required.dates |= common
@@ -203,6 +284,7 @@ final class Solver {
                 viable = candidates
             }
         }
+        if let round, reachableGain < max(2, round.bestGain) { return }
         guard picked >= 0 else {
             accept(s)
             return
@@ -229,10 +311,13 @@ final class Solver {
                 }
             }
             if upper == best {
-                if shortlist.full {
+                if round == nil && shortlist.full {
                     let floor = required.minimum(s)
                     let minLoss = weights.cost(floor) + s.penalty + required.penalty
-                    if !shortlist.canImprove(floor, minLoss, s.subs + required.subs, reachable) {
+                    let order = TimeOrder(floor, minLoss, s.subs + required.subs)
+                    if !shortlist.canImprove(floor, order, reachable)
+                        && !shortlist.explore(order, choices, alternatives)
+                    {
                         result.cut += 1
                         return
                     }
@@ -253,15 +338,19 @@ final class Solver {
             option.merit.add(to: &scores, tier: tier)
             let child = adding(option, to: s, commit: true)
             activePicks.append(contentsOf: option.picks)
+            if let round { round.gain += round.gains[index] }
             visit(child)
+            if let round { round.gain -= round.gains[index] }
             activePicks.removeLast(option.picks.count)
             for t in option.periods { calendar[t.day] ^= t.bits }
             option.merit.add(to: &scores, tier: tier, sign: -1)
             restore(branch)
             if result.limited { break }
+            if let round, round.stopped || round.bestGain >= round.bound || result.nodes >= round.stopAt { break }
         }
         graph.options[viable[0]].merit.add(to: &upper, tier: tier, sign: -1)
-        if !result.limited && (best == nil || !upper.lexicographicallyPrecedes(best!)) {
+        let done = round.map { $0.stopped || $0.bestGain >= $0.bound || result.nodes >= $0.stopAt } ?? false
+        if !done && !result.limited && (best == nil || !upper.lexicographicallyPrecedes(best!)) {
             choices[picked] = -1
             visit(s)
         }

@@ -41,8 +41,12 @@ struct WeeklyPanel: View {
                         ForEach(Rules.limits, id: \.self) { Text("最多 \($0) 套").tag($0) }
                     }.labelsHidden().frame(width: 115)
                 }
-                Text(rules.style == .varied ? "先推荐总代价最低的组合，再尽量覆盖不同首选和作息。" : "按总代价从低到高排列，部分首选可能不会出现在前列。")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(
+                    rules.style == .varied
+                        ? "首套优先选总代价最低的方案，后续兼顾不同作息、课程时段和并列首选。"
+                        : "按总代价从低到高排列，部分首选可能不会出现在前列。"
+                )
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }.frame(width: 334, alignment: .leading)
             Divider()

@@ -105,5 +105,8 @@ struct Solutions: Sendable {
     var evaluated = 0
     var cut = 0
     var timePatterns = 0
+    var rhythmCount = 0
+    var layoutCount = 0
+    var optionCount = 0
     var discovered: Set<TopPick> = []
 }
