@@ -66,6 +66,10 @@ cat > "$BUNDLE/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 plutil -lint "$BUNDLE/Contents/Info.plist"
+if [[ "$MODE" == "--package" ]]; then
+  # Swift's debug map can contain absolute source and build paths.
+  /usr/bin/xcrun strip -S "$BUNDLE/Contents/MacOS/$EXECUTABLE"
+fi
 codesign --force --options runtime --sign - --timestamp=none "$BUNDLE"
 codesign --verify --deep --strict "$BUNDLE"
 if [[ -e "$APP" ]]; then

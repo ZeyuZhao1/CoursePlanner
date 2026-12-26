@@ -36,11 +36,28 @@ cat > "$STAGE/Distribution.xml" <<XML
 </installer-gui-script>
 XML
 productbuild --distribution "$STAGE/Distribution.xml" --resources "$ROOT/Installer/Resources" \
-  --package-path "$STAGE" "$STAGE/Release.pkg"
+  --package-path "$STAGE" "$STAGE/Product.pkg"
+
+# productbuild may record the build user's name and UID on Bom and Payload.
+# Repack the unsigned outer container only. Keep the inner payload compressed
+# exactly once so Installer can stream it, and never touch the signed app.
+pkgutil --expand "$STAGE/Product.pkg" "$STAGE/flat"
+(
+  cd "$STAGE/flat"
+  /usr/bin/xar --distribution --compression=none -cf "$STAGE/Release.pkg" Distribution Resources Planner.pkg
+)
+# Fail closed if the outer archive still contains builder-specific properties.
+/usr/bin/xar --dump-toc="$STAGE/toc.xml" -f "$STAGE/Release.pkg"
+if grep -Eq '<(user|group|uid|gid|ea)([ >])' "$STAGE/toc.xml"; then
+  echo "Unexpected owner or extended metadata in the distribution package" >&2
+  exit 1
+fi
 pkgutil --expand-full "$STAGE/Release.pkg" "$STAGE/inspect"
 EXTRACTED="$STAGE/inspect/Planner.pkg/Payload/CoursePlanner.app"
 codesign --verify --deep --strict "$EXTRACTED"
-test ! -e "$EXTRACTED/Contents/Resources/catalog.json"
+test "$(find "$EXTRACTED/Contents/Resources" -type f -print)" = "$EXTRACTED/Contents/Resources/Planner.icns"
+test "$(plutil -extract CFBundleIdentifier raw "$EXTRACTED/Contents/Info.plist")" = "$ID"
+test "$(plutil -extract CFBundleShortVersionString raw "$EXTRACTED/Contents/Info.plist")" = "$VERSION"
 cmp "$EXTRACTED/Contents/MacOS/CoursePlanner" "$APP/Contents/MacOS/CoursePlanner"
 mv "$STAGE/Release.pkg" "$FINAL"
 /usr/sbin/installer -dominfo -pkg "$FINAL"

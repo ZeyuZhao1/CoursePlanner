@@ -55,7 +55,9 @@ swift test -c release
 
 产物位于 `outputs/CoursePlanner-<版本>.pkg`。当前版本生成 `CoursePlanner-4.1.0.pkg`。双击后可选择仅为当前用户安装，或安装到全系统的“应用程序”目录。
 
-[打包脚本](script/installer.sh)使用 `pkgbuild` 和 `productbuild`，随后展开 PKG、校验应用签名、比较可执行文件并检查资源中没有 `catalog.json`。应用使用本机临时签名，PKG 未使用 Developer ID 签名，也未经过 Apple 公证。生成的安装包用于本地验证。
+[构建脚本](script/build_and_run.sh)在应用签名前移除调试符号和其中的本机路径。[打包脚本](script/installer.sh)使用 `pkgbuild` 和 `productbuild` 生成通用版安装包。当前应用使用本机临时签名，PKG 未使用 Developer ID 签名，也未经过 Apple 公证。
+
+脚本用 `xar --distribution` 重新封装未签名的外层容器，排除构建者的用户名、用户组和扩展属性。随后展开最终 PKG，核对应用标识、版本、签名和可执行文件，并确认应用资源目录中只有图标文件。若将来加入正式签名，必须先完成封装，再签名和公证，最后对实际发布的文件计算 SHA-256。
 
 ## 提交前检查
 
